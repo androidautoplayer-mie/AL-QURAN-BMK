@@ -6,214 +6,335 @@ import android.graphics.Typeface
 import android.graphics.Color
 import android.view.Gravity
 import android.view.View
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
+import android.widget.*
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
-    private val matteBlack = Color.rgb(23, 23, 23)
+    private val black = Color.rgb(23, 23, 23)
     private val panel = Color.rgb(35, 35, 35)
-    private val matteRed = Color.rgb(143, 37, 43)
-    private val matteWhite = Color.rgb(232, 230, 225)
-    private val matteGreen = Color.rgb(49, 91, 70)
-    private lateinit var content: LinearLayout
-    private lateinit var nav: LinearLayout
+    private val red = Color.rgb(143, 37, 43)
+    private val white = Color.rgb(232, 230, 225)
+    private val green = Color.rgb(49, 91, 70)
+    private val worker = Executors.newSingleThreadExecutor()
+    private val prefs by lazy { getSharedPreferences("fisabilillah", MODE_PRIVATE) }
+    private var surahs = JSONArray()
+    private var currentTab = "UTAMA"
+    private var currentSurah = 1
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = matteBlack
-        window.navigationBarColor = matteBlack
+        window.statusBarColor = black
+        window.navigationBarColor = black
         showHome()
+        loadSurahs()
     }
 
-    private fun pageRoot(): LinearLayout {
-        return LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(matteBlack)
-            setPadding(dp(20), dp(18), dp(20), dp(12))
+    override fun onDestroy() {
+        worker.shutdown()
+        super.onDestroy()
+    }
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    private fun request(path: String): JSONObject {
+        val connection = URL("https://api.alquran.cloud/v1/" + path).openConnection() as HttpURLConnection
+        connection.requestMethod = "GET"
+        connection.connectTimeout = 15000
+        connection.readTimeout = 20000
+        connection.setRequestProperty("Accept", "application/json")
+        try {
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val text = stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            if (code !in 200..299) throw Exception("Pelayan memberi kod " + code)
+            val result = JSONObject(text)
+            if (result.optString("code") != "200") throw Exception(result.optString("status", "Data tidak tersedia"))
+            return result
+        } finally {
+            connection.disconnect()
         }
     }
 
-    private fun text(value: String, size: Float, color: Int = matteWhite, bold: Boolean = false): TextView {
-        return TextView(this).apply {
+    private fun runRequest(path: String, onSuccess: (JSONObject) -> Unit) {
+        showLoading()
+        worker.execute {
+            try {
+                val result = request(path)
+                runOnUiThread { onSuccess(result) }
+            } catch (e: Exception) {
+                runOnUiThread { showError(e.message ?: "Sambungan gagal") }
+            }
+        }
+    }
+
+    private fun label(value: String, size: Float, color: Int = white, bold: Boolean = false): TextView =
+        TextView(this).apply {
             text = value
             textSize = size
             setTextColor(color)
             if (bold) typeface = Typeface.DEFAULT_BOLD
+            setTextIsSelectable(true)
         }
-    }
 
-    private fun addSpace(parent: LinearLayout, height: Int = 12) {
+    private fun gap(parent: LinearLayout, height: Int = 10) {
         parent.addView(View(this), LinearLayout.LayoutParams(1, dp(height)))
     }
 
-    private fun card(title: String, subtitle: String, action: () -> Unit): View {
-        return LinearLayout(this).apply {
+    private lateinit var body: LinearLayout
+
+    private fun root(title: String, builder: (LinearLayout) -> Unit) {
+        val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(14), dp(16), dp(14))
+            setBackgroundColor(black)
+            setPadding(dp(18), dp(18), dp(18), dp(10))
+        }
+        page.addView(label("𝐀𝐋-𝐐𝐔𝐑𝐀𝐍 彡", 21f, white, true))
+        page.addView(label("FISABILILLAH", 11f, red, true))
+        gap(page, 18)
+        page.addView(label(title, 23f, white, true))
+        gap(page, 12)
+        val scroll = ScrollView(this)
+        body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        scroll.addView(body)
+        page.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        builder(body)
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(0, dp(8), 0, 0)
+        }
+        listOf("UTAMA", "SURAH", "JUZ", "BOOKMARK").forEach { tab ->
+            val b = Button(this).apply {
+                text = tab
+                textSize = 9f
+                isAllCaps = false
+                setTextColor(white)
+                setBackgroundColor(if (currentTab == tab) green else black)
+                setOnClickListener { navigate(tab) }
+            }
+            bar.addView(b, LinearLayout.LayoutParams(0, dp(46), 1f))
+        }
+        page.addView(bar)
+        setContentView(page)
+    }
+
+    private fun actionCard(title: String, subtitle: String, action: () -> Unit) {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(15), dp(14), dp(15), dp(14))
             setBackgroundColor(panel)
             isClickable = true
             isFocusable = true
             setOnClickListener { action() }
-            addView(text(title, 17f, matteWhite, true))
-            addSpace(this, 5)
-            addView(text(subtitle, 13f, Color.LTGRAY))
         }
+        card.addView(label(title, 16f, white, true))
+        gap(card, 4)
+        card.addView(label(subtitle, 12f, Color.LTGRAY))
+        body.addView(card)
+        gap(body, 9)
     }
-
-    private fun setScreen(title: String, builder: (LinearLayout) -> Unit) {
-        val root = pageRoot()
-        root.addView(text("𝐀𝐋-𝐐𝐔𝐑𝐀𝐍 彡", 22f, matteWhite, true))
-        root.addView(text("FISABILILLAH", 11f, matteRed, true))
-        addSpace(root, 22)
-        root.addView(text(title, 24f, matteWhite, true))
-        addSpace(root, 14)
-
-        val scroll = ScrollView(this)
-        content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-        }
-        scroll.addView(content)
-        root.addView(scroll, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
-        ))
-        builder(content)
-        addBottomNavigation(root)
-        setContentView(root)
-    }
-
-    private fun addBottomNavigation(root: LinearLayout) {
-        nav = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(0, dp(10), 0, dp(4))
-        }
-        val items = listOf("UTAMA", "SURAH", "JUZ", "BOOKMARK", "TETAPAN")
-        items.forEach { item ->
-            val button = Button(this).apply {
-                text = item
-                textSize = 9f
-                isAllCaps = false
-                setTextColor(matteWhite)
-                setBackgroundColor(if (item == currentTab) matteGreen else matteBlack)
-                setOnClickListener { navigate(item) }
-            }
-            nav.addView(button, LinearLayout.LayoutParams(0, dp(48), 1f))
-        }
-        root.addView(nav)
-    }
-
-    private var currentTab: String = "UTAMA"
 
     private fun navigate(tab: String) {
         currentTab = tab
         when (tab) {
             "UTAMA" -> showHome()
-            "SURAH" -> showSurah()
+            "SURAH" -> showSurahs()
             "JUZ" -> showJuz()
             "BOOKMARK" -> showBookmarks()
-            "TETAPAN" -> showSettings()
         }
     }
 
     private fun showHome() {
         currentTab = "UTAMA"
-        setScreen("Assalamualaikum", ::buildHome)
+        root("Assalamualaikum") { parent ->
+            parent.addView(label("Al-Quran untuk bacaan harian.", 15f))
+            gap(parent, 14)
+            actionCard("Sambung bacaan", "Teruskan dari kedudukan terakhir") {
+                openSurah(prefs.getInt("last_surah", 1))
+            }
+            actionCard("Senarai 114 Surah", "Pilih surah dan baca ayat") { showSurahs() }
+            actionCard("Senarai 30 Juzuk", "Buka bacaan mengikut juzuk") { showJuz() }
+            actionCard("Penanda buku", "Ayat yang telah disimpan") { showBookmarks() }
+            gap(parent, 8)
+            parent.addView(label("Teks Arab dan terjemahan dimuatkan daripada AlQuran Cloud apabila internet tersedia.", 11f, Color.LTGRAY))
+        }
     }
 
-    private fun buildHome(parent: LinearLayout) {
-        parent.addView(text("Selamat datang ke FISABILILLAH", 16f, matteWhite))
-        addSpace(parent, 18)
-        parent.addView(card("Sambung Bacaan", "Kedudukan bacaan terakhir akan dipaparkan di sini.") {
-            showReading()
-        })
-        addSpace(parent)
-        parent.addView(card("Baca Al-Quran", "Buka paparan bacaan dan navigasi ayat.") {
-            showReading()
-        })
-        addSpace(parent)
-        parent.addView(card("Audio Murattal", "Pilihan qari dan kawalan audio akan dibina di sini.") {
-            showAudio()
-        })
-        addSpace(parent)
-        parent.addView(card("Waktu Solat", "Paparan waktu solat akan dibina di sini.") {
-            showUtility("Waktu Solat", "Modul waktu solat belum disambungkan.")
-        })
-        addSpace(parent)
-        parent.addView(card("Arah Kiblat", "Kompas kiblat akan dibina di sini.") {
-            showUtility("Arah Kiblat", "Modul kiblat belum disambungkan.")
-        })
-        addSpace(parent, 18)
-        parent.addView(text("Aplikasi mobile sahaja • Tiada sambungan Android Auto", 11f, Color.LTGRAY))
+    private fun loadSurahs() {
+        worker.execute {
+            try {
+                val data = request("surah").getJSONArray("data")
+                runOnUiThread { surahs = data }
+            } catch (_: Exception) { }
+        }
     }
 
-    private fun showSurah() {
+    private fun showSurahs() {
         currentTab = "SURAH"
-        setScreen("Senarai Surah") { parent ->
-            parent.addView(text("SURAH  •  JUZ  •  BOOKMARK", 13f, matteGreen, true))
-            addSpace(parent, 12)
-            parent.addView(text("Struktur senarai 114 surah akan dimasukkan selepas pangkalan data Al-Quran dan sumber terjemahan disahkan.", 15f))
-            addSpace(parent, 12)
-            parent.addView(text("Paparan sasaran: nombor surah, nama Arab, nama rumi, jumlah ayat dan kategori Makkiyah/Madaniyah.", 13f, Color.LTGRAY))
+        root("Senarai Surah") { parent ->
+            val search = EditText(this).apply {
+                hint = "Cari nama atau nombor surah"
+                setHintTextColor(Color.LTGRAY)
+                setTextColor(white)
+                setSingleLine(true)
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                setBackgroundColor(panel)
+            }
+            parent.addView(search)
+            gap(parent, 10)
+            val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            parent.addView(list)
+            fun render(query: String) {
+                list.removeAllViews()
+                if (surahs.length() == 0) {
+                    list.addView(label("Memuatkan senarai surah…", 14f, Color.LTGRAY))
+                    return
+                }
+                for (i in 0 until surahs.length()) {
+                    val s = surahs.getJSONObject(i)
+                    val number = s.getInt("number")
+                    val english = s.optString("englishName")
+                    val hay = (number.toString() + " " + s.optString("name") + " " + english + " " + s.optString("englishNameTranslation")).lowercase()
+                    if (query.isNotBlank() && !hay.contains(query.lowercase())) continue
+                    val card = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(dp(13), dp(12), dp(13), dp(12))
+                        setBackgroundColor(panel)
+                        isClickable = true
+                        setOnClickListener { openSurah(number) }
+                    }
+                    card.addView(label(number.toString() + ". " + english, 15f, white, true))
+                    card.addView(label(s.optString("name") + "  •  " + s.optInt("numberOfAyahs") + " ayat  •  " + s.optString("revelationType"), 12f, Color.LTGRAY))
+                    list.addView(card)
+                    gap(list, 6)
+                }
+            }
+            search.addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { render(s?.toString() ?: "") }
+                override fun afterTextChanged(s: android.text.Editable?) {}
+            })
+            render("")
+            if (surahs.length() == 0) loadSurahs()
         }
     }
 
     private fun showJuz() {
         currentTab = "JUZ"
-        setScreen("Senarai Juz") { parent ->
-            parent.addView(text("30 juzuk akan dipaparkan di sini selepas data Al-Quran disahkan.", 15f))
+        root("Senarai 30 Juzuk") { parent ->
+            for (j in 1..30) actionCard("Juzuk " + j, "Buka bacaan juzuk " + j) { openJuz(j) }
         }
+    }
+
+    private fun mergeEditions(result: JSONObject, juzMode: Boolean, title: String) {
+        val editions = result.getJSONArray("data")
+        val arabic = editions.getJSONObject(0).getJSONArray("ayahs")
+        val translation = editions.getJSONObject(1).getJSONArray("ayahs")
+        val merged = JSONArray()
+        for (i in 0 until arabic.length()) {
+            val a = arabic.getJSONObject(i)
+            val t = if (i < translation.length()) translation.getJSONObject(i) else JSONObject()
+            val surahNo = a.optJSONObject("surah")?.optInt("number") ?: currentSurah
+            merged.put(JSONObject()
+                .put("numberInSurah", a.optInt("numberInSurah"))
+                .put("surahNumber", surahNo)
+                .put("text", a.optString("text"))
+                .put("translation", t.optString("text")))
+        }
+        showReading(title, merged)
+    }
+
+    private fun openSurah(number: Int) {
+        currentSurah = number
+        prefs.edit().putInt("last_surah", number).apply()
+        runRequest("surah/" + number + "/editions/quran-uthmani,ms.basmeih") { result ->
+            mergeEditions(result, false, "Surah " + number)
+        }
+    }
+
+    private fun openJuz(number: Int) {
+        runRequest("juz/" + number + "/editions/quran-uthmani,ms.basmeih") { result ->
+            mergeEditions(result, true, "Juzuk " + number)
+        }
+    }
+
+    private fun showReading(title: String, ayahs: JSONArray) {
+        currentTab = "SURAH"
+        root(title) { parent ->
+            parent.addView(label("Arab: teks Uthmani", 11f, green, true))
+            parent.addView(label("Terjemahan Melayu: Abdullah Muhammad Basmeih", 11f, Color.LTGRAY))
+            gap(parent, 12)
+            for (i in 0 until ayahs.length()) {
+                val a = ayahs.getJSONObject(i)
+                val num = a.optInt("numberInSurah")
+                val surahNo = a.optInt("surahNumber", currentSurah)
+                val block = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(14), dp(13), dp(14), dp(13))
+                    setBackgroundColor(panel)
+                }
+                block.addView(label("AYAT " + num, 11f, green, true))
+                gap(block, 7)
+                val arabic = label(a.optString("text"), 25f, white)
+                arabic.gravity = Gravity.END
+                arabic.textDirection = View.TEXT_DIRECTION_RTL
+                block.addView(arabic)
+                gap(block, 8)
+                block.addView(label(a.optString("translation"), 15f, white))
+                gap(block, 8)
+                block.addView(Button(this).apply {
+                    text = "Simpan penanda buku"
+                    isAllCaps = false
+                    setOnClickListener { saveBookmark(surahNo, num) }
+                })
+                parent.addView(block)
+                gap(parent, 9)
+            }
+            parent.addView(label("Sumber teks Arab dan terjemahan: AlQuran Cloud. Terjemahan oleh Abdullah Muhammad Basmeih.", 10f, Color.LTGRAY))
+        }
+    }
+
+    private fun saveBookmark(surah: Int, ayah: Int) {
+        prefs.edit().putBoolean("bookmark_" + surah + "_" + ayah, true).apply()
+        Toast.makeText(this, "Penanda buku disimpan", Toast.LENGTH_SHORT).show()
     }
 
     private fun showBookmarks() {
         currentTab = "BOOKMARK"
-        setScreen("Penanda Buku") { parent ->
-            parent.addView(text("Belum ada ayat disimpan.", 15f))
-            addSpace(parent, 8)
-            parent.addView(text("Ayat pilihan dan kedudukan bacaan terakhir akan disenaraikan di sini.", 13f, Color.LTGRAY))
-        }
-    }
-
-    private fun showSettings() {
-        currentTab = "TETAPAN"
-        setScreen("Tetapan") { parent ->
-            listOf(
-                "Saiz dan jenis tulisan Arab",
-                "Tema paparan",
-                "Paparan transliterasi",
-                "Terjemahan Bahasa Melayu",
-                "Panduan warna tajwid",
-                "Kekalkan skrin menyala"
-            ).forEach { option ->
-                parent.addView(card(option, "Tetapan ini akan diaktifkan dalam fasa seterusnya.") {
-                    showUtility(option, "Tetapan belum diaktifkan.")
-                })
-                addSpace(parent, 8)
+        root("Penanda Buku") { parent ->
+            var count = 0
+            val all = prefs.all.keys.filter { it.startsWith("bookmark_") }.sorted()
+            for (key in all) {
+                val parts = key.removePrefix("bookmark_").split("_")
+                if (parts.size != 2) continue
+                val s = parts[0].toIntOrNull() ?: continue
+                val a = parts[1].toIntOrNull() ?: continue
+                count++
+                actionCard("Surah " + s + " • Ayat " + a, "Buka semula bacaan") { openSurah(s) }
             }
+            if (count == 0) parent.addView(label("Belum ada penanda buku. Simpan ayat daripada paparan bacaan.", 14f, Color.LTGRAY))
         }
     }
 
-    private fun showReading() {
-        currentTab = "SURAH"
-        setScreen("Paparan Bacaan") { parent ->
-            parent.addView(text("بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ", 26f, matteWhite))
-            addSpace(parent, 18)
-            parent.addView(text("Ruang ayat Al-Quran, transliterasi dan terjemahan Bahasa Melayu.", 15f))
-            addSpace(parent, 12)
-            parent.addView(text("Kandungan sebenar akan dimuatkan daripada sumber yang disahkan. Teks contoh tidak digunakan sebagai ayat Al-Quran.", 13f, Color.LTGRAY))
+    private fun showLoading() {
+        root("Memuatkan bacaan…") {
+            it.addView(label("Sedang mengambil data Al-Quran. Pastikan sambungan internet aktif.", 14f, Color.LTGRAY))
         }
     }
 
-    private fun showAudio() {
-        setScreen("Audio Murattal") { parent ->
-            parent.addView(text("Senarai qari, pilihan surah, muat turun luar talian dan kawalan main/jeda akan dibina selepas hak penggunaan audio disahkan.", 15f))
+    private fun showError(message: String) {
+        root("Tidak dapat memuatkan data") { parent ->
+            parent.addView(label(message, 14f, red))
+            gap(parent, 12)
+            parent.addView(label("Semak sambungan internet dan cuba lagi.", 13f, Color.LTGRAY))
+            parent.addView(Button(this).apply {
+                text = "Kembali ke senarai surah"
+                setOnClickListener { showSurahs() }
+            })
         }
     }
-
-    private fun showUtility(title: String, message: String) {
-        setScreen(title) { parent -> parent.addView(text(message, 15f)) }
-    }
-
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 }
