@@ -1,4 +1,4 @@
-# FISABILILLAH — Project Architecture Baseline
+# FISABILILLAH — Mobile-Only Architecture
 
 ## Official identity
 
@@ -10,29 +10,23 @@
 
 ## Product definition
 
-Build one Android application package (APK) with two coordinated experiences:
-1. A complete mobile Quran application.
-2. An Android Auto-compatible media experience inside the same APK, focused on Quran audio playback and supported Android Auto media browsing and playback controls.
+Build one Android APK that operates as a standalone mobile Quran application on Android phones.
 
-Android Auto is not screen mirroring. The mobile reading interface must not be represented as a freely projectable car-screen interface. Full reading, settings, prayer-time screens, Qibla, contact, and donation information remain in the mobile experience unless separately supported by an approved platform template.
+**Explicit exclusions:** Android Auto, Android for Cars, car display projection, head-unit connection, vehicle media browsing, and any requirement to connect the phone to a car player. Do not add Android Auto or car-specific services, dependencies, permissions, or UI.
 
-## Initial mobile scope
+The user's functional reference is **Al Quran Melayu** by PT Dalfindo Pustaka Digital, based on the user's supplied reference material. Use it as a guide to the requested feature set and usability only. Do not copy its proprietary source code, Quran content, translation, audio, branding, or artwork without the appropriate rights.
 
-- Quran structure: 114 surahs, 30 juz, ayah references, and page navigation.
+## Mobile feature scope
+
+- Quran structure: 114 surahs, 30 juzuk, ayah references, and page navigation.
 - Arabic text with Malay translation and transliteration where properly licensed.
-- Tajwid color presentation and explanations only when the source and usage rights are verified.
+- Tajwid colour presentation and explanations only when the source and usage rights are verified.
 - Search across surah names, ayah references, and licensed translation text.
 - Bookmarks and last-reading position.
 - Murattal audio, qari selection, playback controls, and optional offline downloads where distribution rights permit.
-- Prayer times and Qibla features, with clear location-permission handling and manual-location alternatives where practical.
-- Reading display preferences such as font size and theme.
+- Ayah details/pop-up, reading themes, font-size controls, and keep-screen-awake option.
+- Prayer times and Qibla, with clear location-permission handling and manual-location alternatives where practical.
 - Contact-owner information and voluntary contribution information; no payment checkout is part of the initial scope.
-
-## Android Auto scope
-
-Use the supported Android for Cars media-app model, based on AndroidX Media3 components such as MediaLibraryService and MediaLibrarySession, with a playback engine such as ExoPlayer where appropriate.
-
-The car experience should provide permitted media browsing and playback: surah/audio catalogue, qari selection where supported, play/pause, next/previous, and track metadata. Do not promise arbitrary Quran page rendering on the vehicle display.
 
 ## Content, rights, and compliance gate
 
@@ -44,19 +38,18 @@ Keep a source/provenance record for every bundled content asset.
 
 ## Privacy and permissions
 
-Request only permissions justified by implemented features. Prefer scoped/platform APIs. Avoid advertising identifiers, ad SDKs, ad tracking, billing, broad storage access, and unrelated permissions. Location should be optional where possible, with a manual location alternative for prayer-time calculations. Use media playback foreground-service declarations only as required by the Android version and implemented playback behavior.
+Request only permissions justified by implemented phone features. Location should be optional where possible, with a manual location alternative for prayer-time calculations. Avoid advertising identifiers, ad SDKs, ad tracking, billing, broad storage access, and unrelated permissions. Do not add car, Android Auto, or head-unit permissions/services.
 
 ## Development sequence
 
 1. Establish a clean Android project and confirm a reproducible baseline build.
 2. Record the app identity, package structure, and supported Android versions.
-3. Implement the mobile foundation and navigation.
+3. Implement the mobile foundation, navigation, and reading interface.
 4. Integrate licensed Quran text and translation after rights checks.
 5. Add audio playback and offline handling after audio rights checks.
 6. Add prayer-time and Qibla features with permission/privacy review.
-7. Add Android Auto media integration in the same APK.
-8. Test on Android versions and a real compatible head unit, in addition to emulator/Desktop Head Unit testing where suitable.
-9. Verify release signing, privacy disclosures, and distribution requirements.
+7. Integrate the official logo and approved visual assets.
+8. Test on supported Android phone versions and verify release signing, privacy disclosures, and distribution requirements.
 
 ## Change-control rules
 
@@ -68,4 +61,4 @@ Request only permissions justified by implemented features. Prefer scoped/platfo
 
 ## Current status
 
-This document records the agreed starting architecture only. It does not claim that an Android project, APK, content licence, Android Auto integration, or successful build already exists.
+This document records the agreed mobile-only product direction. It does not claim that the Quran content, audio, content licences, or a successful APK build already exists.
