@@ -24,6 +24,7 @@ class MainActivity : Activity() {
     private var surahs = JSONArray()
     private var currentTab = "UTAMA"
     private var currentSurah = 1
+    private var readingOpen = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -31,6 +32,15 @@ class MainActivity : Activity() {
         window.navigationBarColor = black
         showHome()
         loadSurahs()
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        when {
+            readingOpen -> showSurahs()
+            currentTab != "UTAMA" -> showHome()
+            else -> super.onBackPressed()
+        }
     }
 
     override fun onDestroy() {
@@ -90,7 +100,7 @@ class MainActivity : Activity() {
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(black)
-            setPadding(dp(18), dp(18), dp(18), dp(10))
+            setPadding(dp(18), dp(30), dp(18), dp(18))
         }
         page.addView(label("𝐀𝐋-𝐐𝐔𝐑𝐀𝐍 彡", 21f, white, true))
         page.addView(label("FISABILILLAH", 11f, red, true))
@@ -105,7 +115,7 @@ class MainActivity : Activity() {
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(0, dp(8), 0, 0)
+            setPadding(0, dp(8), 0, dp(12))
         }
         listOf("UTAMA", "SURAH", "JUZ", "BOOKMARK").forEach { tab ->
             val b = Button(this).apply {
@@ -149,6 +159,7 @@ class MainActivity : Activity() {
     }
 
     private fun showHome() {
+        readingOpen = false
         currentTab = "UTAMA"
         root("Assalamualaikum") { parent ->
             parent.addView(label("Al-Quran untuk bacaan harian.", 15f))
@@ -174,6 +185,7 @@ class MainActivity : Activity() {
     }
 
     private fun showSurahs() {
+        readingOpen = false
         currentTab = "SURAH"
         root("Senarai Surah") { parent ->
             val search = EditText(this).apply {
@@ -224,6 +236,7 @@ class MainActivity : Activity() {
     }
 
     private fun showJuz() {
+        readingOpen = false
         currentTab = "JUZ"
         root("Senarai 30 Juzuk") { parent ->
             for (j in 1..30) actionCard("Juzuk " + j, "Buka bacaan juzuk " + j) { openJuz(j) }
@@ -252,7 +265,12 @@ class MainActivity : Activity() {
         currentSurah = number
         prefs.edit().putInt("last_surah", number).apply()
         runRequest("surah/" + number + "/editions/quran-uthmani,ms.basmeih") { result ->
-            mergeEditions(result, false, "Surah " + number)
+            val meta = (0 until surahs.length()).map { surahs.getJSONObject(it) }.firstOrNull { it.optInt("number") == number }
+            val english = meta?.optString("englishName", "") ?: ""
+            val arabicName = meta?.optString("name", "") ?: ""
+            val ayahCount = meta?.optInt("numberOfAyahs", 0) ?: 0
+            val title = if (english.isNotBlank()) "$number. $english  $arabicName  •  $ayahCount ayat" else "Surah $number"
+            mergeEditions(result, false, title)
         }
     }
 
@@ -263,6 +281,7 @@ class MainActivity : Activity() {
     }
 
     private fun showReading(title: String, ayahs: JSONArray) {
+        readingOpen = true
         currentTab = "SURAH"
         root(title) { parent ->
             parent.addView(label("Arab: teks Uthmani", 11f, green, true))
