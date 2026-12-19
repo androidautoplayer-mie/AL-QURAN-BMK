@@ -25,6 +25,9 @@ class MainActivity : Activity() {
     private var currentTab = "UTAMA"
     private var currentSurah = 1
     private var readingOpen = false
+    private var surahsLoading = false
+    private val surahLoadCallbacks = mutableListOf<() -> Unit>()
+    private lateinit var readingScroll: ScrollView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -108,6 +111,7 @@ class MainActivity : Activity() {
         page.addView(label(title, 23f, white, true))
         gap(page, 12)
         val scroll = ScrollView(this)
+        readingScroll = scroll
         body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         scroll.addView(body)
         page.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -165,7 +169,7 @@ class MainActivity : Activity() {
             parent.addView(label("Al-Quran untuk bacaan harian.", 15f))
             gap(parent, 14)
             actionCard("Sambung bacaan", "Teruskan dari kedudukan terakhir") {
-                openSurah(prefs.getInt("last_surah", 1))
+                openSurah(prefs.getInt("last_surah", 1), prefs.getInt("last_ayah", 1))
             }
             actionCard("Senarai 114 Surah", "Pilih surah dan baca ayat") { showSurahs() }
             actionCard("Senarai 30 Juzuk", "Buka bacaan mengikut juzuk") { showJuz() }
@@ -175,12 +179,30 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun loadSurahs() {
+    private fun loadSurahs(onLoaded: (() -> Unit)? = null) {
+        if (surahs.length() > 0) {
+            onLoaded?.invoke()
+            return
+        }
+        if (onLoaded != null) surahLoadCallbacks.add(onLoaded)
+        if (surahsLoading) return
+        surahsLoading = true
         worker.execute {
             try {
                 val data = request("surah").getJSONArray("data")
-                runOnUiThread { surahs = data }
-            } catch (_: Exception) { }
+                runOnUiThread {
+                    surahs = data
+                    surahsLoading = false
+                    val callbacks = surahLoadCallbacks.toList()
+                    surahLoadCallbacks.clear()
+                    callbacks.forEach { it() }
+                }
+            } catch (_: Exception) {
+                runOnUiThread {
+                    surahsLoading = false
+                    surahLoadCallbacks.clear()
+                }
+            }
         }
     }
 
@@ -231,7 +253,9 @@ class MainActivity : Activity() {
                 override fun afterTextChanged(s: android.text.Editable?) {}
             })
             render("")
-            if (surahs.length() == 0) loadSurahs()
+            if (surahs.length() == 0) loadSurahs {
+                if (list.isAttachedToWindow) render(search.text?.toString() ?: "")
+            }
         }
     }
 
@@ -243,7 +267,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun mergeEditions(result: JSONObject, juzMode: Boolean, title: String) {
+    private fun mergeEditions(result: JSONObject, juzMode: Boolean, title: String, targetAyah: Int = 1) {
         val editions = result.getJSONArray("data")
         val arabic = editions.getJSONObject(0).getJSONArray("ayahs")
         val translation = editions.getJSONObject(1).getJSONArray("ayahs")
@@ -258,10 +282,10 @@ class MainActivity : Activity() {
                 .put("text", a.optString("text"))
                 .put("translation", t.optString("text")))
         }
-        showReading(title, merged)
+        showReading(title, merged, targetAyah)
     }
 
-    private fun openSurah(number: Int) {
+    private fun openSurah(number: Int, targetAyah: Int = 1) {
         currentSurah = number
         prefs.edit().putInt("last_surah", number).apply()
         runRequest("surah/" + number + "/editions/quran-uthmani,ms.basmeih") { result ->
@@ -270,7 +294,7 @@ class MainActivity : Activity() {
             val arabicName = meta?.optString("name", "") ?: ""
             val ayahCount = meta?.optInt("numberOfAyahs", 0) ?: 0
             val title = if (english.isNotBlank()) "$number. $english  $arabicName  •  $ayahCount ayat" else "Surah $number"
-            mergeEditions(result, false, title)
+            mergeEditions(result, false, title, targetAyah)
         }
     }
 
@@ -280,13 +304,14 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun showReading(title: String, ayahs: JSONArray) {
+    private fun showReading(title: String, ayahs: JSONArray, targetAyah: Int = 1) {
         readingOpen = true
         currentTab = "SURAH"
         root(title) { parent ->
             parent.addView(label("Arab: teks Uthmani", 11f, green, true))
             parent.addView(label("Terjemahan Melayu: Abdullah Muhammad Basmeih", 11f, Color.LTGRAY))
             gap(parent, 12)
+            var targetView: View? = null
             for (i in 0 until ayahs.length()) {
                 val a = ayahs.getJSONObject(i)
                 val num = a.optInt("numberInSurah")
@@ -297,6 +322,7 @@ class MainActivity : Activity() {
                     setBackgroundColor(panel)
                 }
                 block.addView(label("AYAT " + num, 11f, green, true))
+                if (num == targetAyah) targetView = block
                 gap(block, 7)
                 val arabic = label(a.optString("text"), 25f, white)
                 arabic.gravity = Gravity.END
@@ -310,10 +336,26 @@ class MainActivity : Activity() {
                     isAllCaps = false
                     setOnClickListener { saveBookmark(surahNo, num) }
                 })
+                block.addView(Button(this).apply {
+                    text = "Simpan kedudukan bacaan"
+                    isAllCaps = false
+                    setOnClickListener {
+                        prefs.edit()
+                            .putInt("last_surah", surahNo)
+                            .putInt("last_ayah", num)
+                            .apply()
+                        Toast.makeText(this@MainActivity, "Kedudukan bacaan disimpan", Toast.LENGTH_SHORT).show()
+                    }
+                })
                 parent.addView(block)
                 gap(parent, 9)
             }
             parent.addView(label("Sumber teks Arab dan terjemahan: AlQuran Cloud. Terjemahan oleh Abdullah Muhammad Basmeih.", 10f, Color.LTGRAY))
+            targetView?.let { target ->
+                readingScroll.post {
+                    readingScroll.smoothScrollTo(0, target.top)
+                }
+            }
         }
     }
 
@@ -333,7 +375,7 @@ class MainActivity : Activity() {
                 val s = parts[0].toIntOrNull() ?: continue
                 val a = parts[1].toIntOrNull() ?: continue
                 count++
-                actionCard("Surah " + s + " • Ayat " + a, "Buka semula bacaan") { openSurah(s) }
+                actionCard("Surah " + s + " • Ayat " + a, "Buka semula bacaan pada ayat ini") { openSurah(s, a) }
             }
             if (count == 0) parent.addView(label("Belum ada penanda buku. Simpan ayat daripada paparan bacaan.", 14f, Color.LTGRAY))
         }
